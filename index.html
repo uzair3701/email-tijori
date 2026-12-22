@@ -1,0 +1,431 @@
+<!DOCTYPE html>
+<html lang="ur">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+  <meta name="description" content="Apne saare emails aur passwords ko AES-256 encryption ke sath apne phone mein mehfooz save karein — offline support ke sath." />
+  <meta name="theme-color" content="#0f766e" id="themeColorMeta" />
+  <meta name="mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-status-bar-style" content="default" />
+  <meta name="apple-mobile-web-app-title" content="Tijori" />
+  <title>Email &amp; Password Tijori</title>
+  <link rel="manifest" href="./manifest.json" />
+  <link rel="icon" type="image/png" sizes="192x192" href="./icons/icon-192.png" />
+  <link rel="apple-touch-icon" sizes="192x192" href="./icons/icon-192.png" />
+  <link rel="stylesheet" href="./styles.css" />
+</head>
+<body>
+
+  <!-- Toast Container -->
+  <div id="toastContainer" class="toast-container" aria-live="polite"></div>
+
+  <!-- Auth / Lock Screen -->
+  <section id="authScreen" class="auth-screen">
+    <div class="auth-card animate-in">
+      <div class="brand-row">
+        <div class="brand-icon" aria-hidden="true">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+            <rect x="3" y="11" width="18" height="11" rx="2" ry="2"></rect>
+            <path d="M7 11V7a5 5 0 0 1 10 0v4"></path>
+          </svg>
+        </div>
+        <div class="brand-text">
+          <h1>Email &amp; Password Tijori</h1>
+          <p>AES-256 Encrypted • Offline Phone Vault</p>
+        </div>
+        <button type="button" class="icon-btn" id="authThemeBtn" title="Theme badlein" aria-label="Theme badlein"></button>
+      </div>
+
+      <div id="cryptoWarning" class="alert-box alert-error hidden">
+        Is browser mein encryption (<code>crypto.subtle</code>) available nahi hai. Kripya HTTPS link ya Chrome/Safari browser mein kholein.
+      </div>
+
+      <!-- Setup Form -->
+      <form id="setupForm" class="form-stack hidden" novalidate>
+        <div class="info-banner">
+          <strong>Pehli dafa use kar rahe hain?</strong>
+          <span>Ek mazboot <strong>Master Password</strong> banayein. Saare emails aur passwords isi password se encrypt ho kar phone mein mehfooz rahenge.</span>
+        </div>
+
+        <div class="field">
+          <label for="setupPassword">Naya Master Password</label>
+          <div class="input-with-btn">
+            <input id="setupPassword" type="password" required minlength="6" autocomplete="new-password" placeholder="Kam az kam 6 characters..." />
+            <button type="button" class="field-icon-btn" data-toggle-input="setupPassword" aria-label="Password dikhayein">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z"/><circle cx="12" cy="12" r="3"/></svg>
+            </button>
+          </div>
+          <div class="strength-row">
+            <div class="strength-track"><div id="setupStrengthBar" class="strength-bar"></div></div>
+            <span id="setupStrengthLabel" class="strength-label">—</span>
+          </div>
+        </div>
+
+        <div class="field">
+          <label for="setupConfirm">Master Password dobara likhein</label>
+          <input id="setupConfirm" type="password" required autocomplete="new-password" placeholder="Wohi password dobara likhein" />
+        </div>
+
+        <p id="setupError" class="form-error hidden"></p>
+
+        <button type="submit" id="setupBtn" class="btn btn-primary btn-full btn-lg">
+          Tijori Banayein aur Kholein
+        </button>
+
+        <div class="auth-links">
+          <span>Pehle se backup file hai?</span>
+          <button type="button" id="setupRestoreTrigger" class="link-btn">Backup Restore Karein</button>
+        </div>
+
+        <p class="hint-text">
+          <strong>Yaad rakhein:</strong> Master Password bhool gaye to saved data wapas nahi mil sakega.
+        </p>
+      </form>
+
+      <!-- Unlock Form -->
+      <form id="unlockForm" class="form-stack hidden" novalidate>
+        <div class="field">
+          <label for="unlockPassword">Master Password likhein</label>
+          <div class="input-with-btn">
+            <input id="unlockPassword" type="password" required autocomplete="current-password" placeholder="Apna Master Password darj karein" />
+            <button type="button" class="field-icon-btn" data-toggle-input="unlockPassword" aria-label="Password dikhayein">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z"/><circle cx="12" cy="12" r="3"/></svg>
+            </button>
+          </div>
+        </div>
+
+        <p id="unlockError" class="form-error hidden"></p>
+
+        <button type="submit" id="unlockBtn" class="btn btn-primary btn-full btn-lg">
+          Tijori Kholein
+        </button>
+
+        <div class="auth-links">
+          <button type="button" id="unlockRestoreTrigger" class="link-btn">Backup Restore</button>
+          <button type="button" id="resetVaultBtn" class="link-btn danger-link">Vault Reset Karein</button>
+        </div>
+      </form>
+
+      <!-- Install Prompt inside Auth Screen -->
+      <div id="authInstallBox" class="install-prompt hidden">
+        <div class="install-prompt-text">
+          <strong>Phone mein App install karein</strong>
+          <span>Home screen par icon banega aur offline chalega.</span>
+        </div>
+        <button type="button" id="authInstallBtn" class="btn btn-secondary btn-sm">Install</button>
+      </div>
+    </div>
+  </section>
+
+  <!-- Main App Screen -->
+  <div id="vaultScreen" class="app-shell hidden">
+    <header class="app-header">
+      <div class="header-inner">
+        <div class="header-brand">
+          <div class="brand-icon brand-icon-sm" aria-hidden="true">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+              <rect x="3" y="11" width="18" height="11" rx="2" ry="2"></rect>
+              <path d="M7 11V7a5 5 0 0 1 10 0v4"></path>
+            </svg>
+          </div>
+          <div class="header-title-wrap">
+            <span class="header-title">Tijori</span>
+            <span class="header-subtitle">AES-256 Encrypted • Offline</span>
+          </div>
+        </div>
+
+        <div class="header-actions">
+          <button type="button" class="btn btn-secondary btn-sm hidden" id="headerInstallBtn">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg>
+            <span class="hide-xs">Install</span>
+          </button>
+          <button type="button" class="icon-btn" id="themeToggleBtn" title="Theme badlein" aria-label="Theme badlein"></button>
+          <button type="button" class="icon-btn" id="openSettingsBtn" title="Backup & Settings" aria-label="Backup aur Settings">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 0 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 0 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 0 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 0 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 0 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/></svg>
+          </button>
+          <button type="button" class="icon-btn" id="lockBtn" title="Lock Karein" aria-label="Tijori Lock Karein">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="11" width="18" height="11" rx="2" ry="2"/><path d="M7 11V7a5 5 0 0 1 10 0v4"/></svg>
+          </button>
+        </div>
+      </div>
+    </header>
+
+    <main class="app-main">
+      <!-- iOS Install Hint -->
+      <div id="iosInstallHint" class="ios-hint hidden">
+        <span><strong>iPhone par install:</strong> Safari mein <strong>Share</strong> dabayein phir <strong>"Add to Home Screen"</strong> chunein.</span>
+        <button type="button" id="dismissIosHint" aria-label="Band karein">✕</button>
+      </div>
+
+      <!-- Summary Strip -->
+      <section class="stats-grid" aria-label="Security summary">
+        <button type="button" class="stat-card" data-quick-filter="all">
+          <span class="stat-label">Kul Accounts</span>
+          <span class="stat-value" id="statTotal">0</span>
+        </button>
+        <button type="button" class="stat-card" data-quick-filter="weak">
+          <span class="stat-label">Kamzor</span>
+          <span class="stat-value text-warning" id="statWeak">0</span>
+        </button>
+        <button type="button" class="stat-card" data-quick-filter="reused">
+          <span class="stat-label">Reused</span>
+          <span class="stat-value text-error" id="statReused">0</span>
+        </button>
+      </section>
+
+      <!-- Search & Tools -->
+      <section class="toolbar">
+        <div class="search-wrap">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="11" cy="11" r="8"/><line x1="21" y1="21" x2="16.65" y2="16.65"/></svg>
+          <input id="searchInput" type="search" placeholder="Gmail, Facebook, email ya note search karein..." />
+        </div>
+        <button type="button" id="openGeneratorBtn" class="btn btn-secondary">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M21 2l-2 2m-7.61 7.61a5.5 5.5 0 1 1-7.778 7.778 5.5 5.5 0 0 1 7.777-7.777zm0 0L15.5 7.5m0 0l3 3L22 7l-3-3m-3.5 3.5L19 4"/></svg>
+          <span class="hide-xs">Generator</span>
+        </button>
+      </section>
+
+      <!-- Category Tabs -->
+      <nav id="categoryTabs" class="tabs-strip" aria-label="Categories"></nav>
+
+      <!-- Active Issue Banner -->
+      <div id="issueFilterBanner" class="issue-banner hidden">
+        <span id="issueFilterText"></span>
+        <button type="button" id="clearIssueFilter" class="link-btn">Sab Dikhayein</button>
+      </div>
+
+      <!-- Cards Grid -->
+      <section id="entriesGrid" class="cards-grid"></section>
+
+      <!-- Empty State -->
+      <section id="emptyState" class="empty-state hidden">
+        <div class="empty-icon">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8">
+            <path d="M4 4h16c1.1 0 2 .9 2 2v12c0 1.1-.9 2-2 2H4c-1.1 0-2-.9-2-2V6c0-1.1.9-2 2-2z"/>
+            <polyline points="22,6 12,13 2,6"/>
+          </svg>
+        </div>
+        <h2 id="emptyTitle">Abhi koi email save nahi hai</h2>
+        <p id="emptyDesc">Apna pehla Gmail, Facebook, Office ya koi bhi email aur password mehfooz tarike se add karein.</p>
+        <button type="button" id="emptyAddBtn" class="btn btn-primary btn-lg">+ Pehla Email Add Karein</button>
+      </section>
+
+      <footer class="app-footer">
+        <strong>Privacy Note:</strong> Aapka data sirf is phone/browser mein AES-256 se encrypted save hota hai. Koi server upload nahi hota — bakhaida backup download karke mehfooz rakhein.
+      </footer>
+    </main>
+
+    <!-- Floating Action Button (Mobile-friendly) -->
+    <button type="button" id="fabAddBtn" class="fab" aria-label="Naya Email Add Karein">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round">
+        <line x1="12" y1="5" x2="12" y2="19"></line>
+        <line x1="5" y1="12" x2="19" y2="12"></line>
+      </svg>
+      <span>Naya Add</span>
+    </button>
+  </div>
+
+  <!-- Add / Edit Modal -->
+  <div id="entryModal" class="modal-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="entryModalTitle">
+    <div class="modal-sheet animate-in">
+      <div class="modal-header">
+        <h2 id="entryModalTitle">Naya Email Add Karein</h2>
+        <button type="button" class="icon-btn" data-close-modal="entryModal" aria-label="Band karein">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>
+        </button>
+      </div>
+
+      <div id="presetChips" class="preset-chips">
+        <button type="button" data-preset="Gmail|Email|https://mail.google.com">Gmail</button>
+        <button type="button" data-preset="Facebook|Social|https://facebook.com">Facebook</button>
+        <button type="button" data-preset="Instagram|Social|https://instagram.com">Instagram</button>
+        <button type="button" data-preset="YouTube|Social|https://youtube.com">YouTube</button>
+        <button type="button" data-preset="TikTok|Social|https://tiktok.com">TikTok</button>
+        <button type="button" data-preset="Outlook|Email|https://outlook.com">Outlook</button>
+        <button type="button" data-preset="Yahoo|Email|https://mail.yahoo.com">Yahoo</button>
+      </div>
+
+      <form id="entryForm" class="form-stack">
+        <input type="hidden" id="entryId" />
+
+        <div class="form-row-2">
+          <div class="field">
+            <label for="entryTitle">Account / App ka Naam *</label>
+            <input id="entryTitle" type="text" required placeholder="e.g. Gmail Personal" />
+          </div>
+          <div class="field">
+            <label for="entryCategory">Category</label>
+            <select id="entryCategory">
+              <option value="Email">Email</option>
+              <option value="Social">Social Media</option>
+              <option value="Work">Work / Office</option>
+              <option value="Shopping">Shopping</option>
+              <option value="Finance">Bank / Finance</option>
+              <option value="Other">Other</option>
+            </select>
+          </div>
+        </div>
+
+        <div class="field">
+          <label for="entryEmail">Email / Username *</label>
+          <input id="entryEmail" type="text" required placeholder="example@gmail.com" autocomplete="off" />
+        </div>
+
+        <div class="field">
+          <div class="label-row">
+            <label for="entryPassword">Password *</label>
+            <button type="button" id="inlineGenerateBtn" class="link-btn">Strong Password Banayein</button>
+          </div>
+          <div class="input-with-btn">
+            <input id="entryPassword" type="password" required placeholder="Account ka password" class="mono-input" autocomplete="off" />
+            <button type="button" class="field-icon-btn" data-toggle-input="entryPassword" aria-label="Password dikhayein">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z"/><circle cx="12" cy="12" r="3"/></svg>
+            </button>
+          </div>
+          <div class="strength-row">
+            <div class="strength-track"><div id="entryStrengthBar" class="strength-bar"></div></div>
+            <span id="entryStrengthLabel" class="strength-label">—</span>
+          </div>
+        </div>
+
+        <div class="field">
+          <label for="entryUrl">Website Link (Optional)</label>
+          <input id="entryUrl" type="url" placeholder="https://mail.google.com" />
+        </div>
+
+        <div class="field">
+          <label for="entryNotes">Notes / Recovery Info (Optional)</label>
+          <textarea id="entryNotes" rows="2" placeholder="Recovery phone number, backup email, ya notes..."></textarea>
+        </div>
+
+        <label class="checkbox-row">
+          <input id="entryFavorite" type="checkbox" />
+          <span>Favorite (Upar pin karein)</span>
+        </label>
+
+        <div class="modal-footer">
+          <button type="button" class="btn btn-secondary" data-close-modal="entryModal">Cancel</button>
+          <button type="submit" class="btn btn-primary">Save Karein</button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <!-- Password Generator Modal -->
+  <div id="generatorModal" class="modal-backdrop hidden" role="dialog" aria-modal="true">
+    <div class="modal-sheet modal-sm animate-in">
+      <div class="modal-header">
+        <h2>Strong Password Generator</h2>
+        <button type="button" class="icon-btn" data-close-modal="generatorModal" aria-label="Band karein">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>
+        </button>
+      </div>
+
+      <div class="gen-output-box">
+        <code id="genOutput"></code>
+        <button type="button" id="genCopyBtn" class="btn btn-primary btn-sm">Copy</button>
+      </div>
+
+      <div class="form-stack">
+        <div class="label-row">
+          <span>Lambai (Length)</span>
+          <strong id="genLengthLabel" class="mono">16</strong>
+        </div>
+        <input id="genLength" type="range" min="8" max="36" value="16" class="range-input" />
+
+        <div class="checkbox-grid">
+          <label class="checkbox-row"><input id="genUpper" type="checkbox" checked /> Capital (A-Z)</label>
+          <label class="checkbox-row"><input id="genLower" type="checkbox" checked /> Small (a-z)</label>
+          <label class="checkbox-row"><input id="genNumbers" type="checkbox" checked /> Numbers (0-9)</label>
+          <label class="checkbox-row"><input id="genSymbols" type="checkbox" checked /> Symbols (!@#$)</label>
+        </div>
+
+        <button type="button" id="genRefreshBtn" class="btn btn-secondary btn-full">Naya Generate Karein</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Backup & Settings Modal -->
+  <div id="settingsModal" class="modal-backdrop hidden" role="dialog" aria-modal="true">
+    <div class="modal-sheet modal-sm animate-in">
+      <div class="modal-header">
+        <h2>Backup &amp; Settings</h2>
+        <button type="button" class="icon-btn" data-close-modal="settingsModal" aria-label="Band karein">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>
+        </button>
+      </div>
+
+      <div class="settings-block">
+        <h3>Encrypted Backup</h3>
+        <p>Ye backup file aapke Master Password se encrypted hoti hai — Google Drive ya phone storage mein mehfooz rakh sakte hain.</p>
+        <div class="btn-row">
+          <button type="button" id="exportBackupBtn" class="btn btn-primary btn-sm">Download Backup</button>
+          <button type="button" id="settingsRestoreTrigger" class="btn btn-secondary btn-sm">Restore Backup</button>
+        </div>
+      </div>
+
+      <form id="changePwForm" class="settings-block form-stack">
+        <h3>Master Password Badlein</h3>
+        <input id="currentMasterPw" type="password" required placeholder="Maujooda Master Password" />
+        <input id="newMasterPw" type="password" required minlength="6" placeholder="Naya Master Password (6+ chars)" />
+        <input id="confirmNewMasterPw" type="password" required placeholder="Naya Master Password dobara" />
+        <p id="changePwError" class="form-error hidden"></p>
+        <button type="submit" class="btn btn-secondary btn-full btn-sm">Password Update Karein</button>
+      </form>
+
+      <div class="settings-row">
+        <span>Auto-lock timer</span>
+        <strong>5 minute inactivity</strong>
+      </div>
+    </div>
+  </div>
+
+  <!-- Hidden File Input -->
+  <input id="backupFileInput" type="file" accept=".json,application/json" class="hidden" />
+
+  <!-- Restore Modal -->
+  <div id="restoreModal" class="modal-backdrop hidden" role="dialog" aria-modal="true">
+    <div class="modal-sheet modal-sm animate-in">
+      <div class="modal-header">
+        <h2>Backup Restore Karein</h2>
+        <button type="button" class="icon-btn" data-close-modal="restoreModal" aria-label="Band karein">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>
+        </button>
+      </div>
+      <p class="modal-desc">
+        File <strong id="restoreFileName" class="mono"></strong> kholne ke liye is backup ka Master Password likhein. Maujooda data is backup se replace ho jayega.
+      </p>
+      <form id="restoreForm" class="form-stack">
+        <input id="restorePassword" type="password" required placeholder="Backup ka Master Password" />
+        <p id="restoreError" class="form-error hidden"></p>
+        <div class="modal-footer">
+          <button type="button" class="btn btn-secondary" data-close-modal="restoreModal">Cancel</button>
+          <button type="submit" class="btn btn-primary">Restore Karein</button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <!-- Delete Modal -->
+  <div id="deleteModal" class="modal-backdrop hidden" role="dialog" aria-modal="true">
+    <div class="modal-sheet modal-sm animate-in">
+      <div class="modal-header">
+        <h2>Account Delete Karein?</h2>
+        <button type="button" class="icon-btn" data-close-modal="deleteModal" aria-label="Band karein">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>
+        </button>
+      </div>
+      <p class="modal-desc">
+        Kya aap waqai <strong id="deleteTargetName"></strong> ko hamesha ke liye delete karna chahte hain?
+      </p>
+      <div class="modal-footer">
+        <button type="button" class="btn btn-secondary" data-close-modal="deleteModal">Cancel</button>
+        <button type="button" id="confirmDeleteBtn" class="btn btn-danger">Haan, Delete</button>
+      </div>
+    </div>
+  </div>
+
+  <script src="./app.js"></script>
+</body>
+</html>

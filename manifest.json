@@ -1,7 +1,7 @@
 {
   "name": "Email & Password Tijori",
   "short_name": "Tijori",
-  "description": "Apne saare emails aur passwords ko AES-256 encryption ke sath apne phone mein mehfooz save karein.",
+  "description": "Apne saare emails, passwords, 2FA OTP codes aur recovery codes ko AES-256 encryption ke sath apne phone mein mehfooz save karein.",
   "start_url": "./index.html",
   "scope": "./",
   "display": "standalone",
@@ -29,5 +29,14 @@
       "type": "image/png",
       "purpose": "maskable"
     }
-  ]
+  ],
+  "share_target": {
+    "action": "./index.html",
+    "method": "GET",
+    "params": {
+      "title": "share_title",
+      "text": "share_text",
+      "url": "share_url"
+    }
+  }
 }

@@ -1,0 +1,136 @@
+name: Build Android APK
+
+on:
+  push:
+    branches: [ main ]
+    paths:
+      - 'index.html'
+      - 'styles.css'
+      - 'app.js'
+      - 'manifest.json'
+      - 'sw.js'
+      - 'icons/**'
+      - '.github/workflows/build-android-apk.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build-apk:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Node.js 20
+        uses: actions/setup-node@v4
+        with:
+          node-version: '20'
+
+      - name: Set up Java 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: 'temurin'
+          java-version: '17'
+
+      - name: Prepare web assets in www/
+        run: |
+          rm -rf www
+          mkdir -p www
+          cp index.html styles.css app.js manifest.json sw.js www/
+          cp -r icons www/icons
+
+      - name: Initialize Capacitor Android project
+        run: |
+          npm init -y
+          npm install --no-audit --no-fund @capacitor/core@6 @capacitor/cli@6 @capacitor/android@6
+          cat > capacitor.config.json <<'EOF'
+          {
+            "appId": "com.uzair.tijori",
+            "appName": "Email Tijori",
+            "webDir": "www",
+            "server": {
+              "androidScheme": "https"
+            },
+            "android": {
+              "backgroundColor": "#0c1413"
+            }
+          }
+          EOF
+          npx cap add android
+          npx cap sync android
+
+      - name: Apply custom launcher icons and security settings
+        run: |
+          python3 - <<'PY'
+          import os, subprocess
+          try:
+              from PIL import Image
+          except ImportError:
+              subprocess.check_call(['pip', 'install', '--quiet', 'Pillow'])
+              from PIL import Image
+
+          src = Image.open('icons/icon-maskable-512.png').convert('RGBA')
+          src_round = Image.open('icons/icon-512.png').convert('RGBA')
+          sizes = {
+              'mipmap-mdpi': 48,
+              'mipmap-hdpi': 72,
+              'mipmap-xhdpi': 96,
+              'mipmap-xxhdpi': 144,
+              'mipmap-xxxhdpi': 192,
+          }
+          fg_sizes = {
+              'mipmap-mdpi': 108,
+              'mipmap-hdpi': 162,
+              'mipmap-xhdpi': 216,
+              'mipmap-xxhdpi': 324,
+              'mipmap-xxxhdpi': 432,
+          }
+          base = 'android/app/src/main/res'
+          for folder, px in sizes.items():
+              d = os.path.join(base, folder)
+              os.makedirs(d, exist_ok=True)
+              src.resize((px, px), Image.Resampling.LANCZOS).save(os.path.join(d, 'ic_launcher.png'))
+              src_round.resize((px, px), Image.Resampling.LANCZOS).save(os.path.join(d, 'ic_launcher_round.png'))
+          for folder, px in fg_sizes.items():
+              d = os.path.join(base, folder)
+              os.makedirs(d, exist_ok=True)
+              src.resize((px, px), Image.Resampling.LANCZOS).save(os.path.join(d, 'ic_launcher_foreground.png'))
+          PY
+
+          # Disable Android cloud backup for vault privacy
+          sed -i 's/android:allowBackup="true"/android:allowBackup="false"/g' android/app/src/main/AndroidManifest.xml || true
+
+          # Solid matching adaptive icon background color
+          if [ -f android/app/src/main/res/values/ic_launcher_background.xml ]; then
+            sed -i 's/#[0-9A-Fa-f]\{6\}/#0f766e/g' android/app/src/main/res/values/ic_launcher_background.xml || true
+          fi
+
+      - name: Build Debug APK
+        working-directory: android
+        run: |
+          chmod +x gradlew
+          ./gradlew assembleDebug --no-daemon
+          cp app/build/outputs/apk/debug/app-debug.apk ../Tijori-Android.apk
+
+      - name: Upload APK Artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: Tijori-Android-APK
+          path: Tijori-Android.apk
+          retention-days: 90
+
+      - name: Publish APK to GitHub Release
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: v2.0-android
+          name: "Email Tijori v2.0 (Android APK)"
+          body: |
+            ### Email & Password Tijori v2.0 — Android App
+            - **Download:** Neeche `Tijori-Android.apk` par tap karein aur Android phone mein install karein.
+            - **Features:** AES-256 Encryption, Live 2FA OTP Codes, Recovery Codes, Urdu (اردو) + Roman Urdu, Custom Name & 5 Color Themes, Biometric Lock (supported devices), Search/Sort, 30-day Trash/Recycle Bin, Chrome CSV Import, Smart Paste, aur Encrypted Backup/Restore.
+          files: Tijori-Android.apk
+          make_latest: "true"
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
